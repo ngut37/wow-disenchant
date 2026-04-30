@@ -1,5 +1,6 @@
 import { RarityBadge } from "@/components/atoms/RarityBadge";
 import { PriceDisplay } from "@/components/atoms/PriceDisplay";
+import { MarginIndicator } from "@/components/atoms/MarginIndicator";
 import type { BracketYield } from "@/lib/yieldTable";
 
 type TierRow = {
@@ -30,6 +31,14 @@ type TierCategoryCardProps = {
   bracket: BracketYield;
   rows: TierRow[];
   sectionId?: string;
+};
+
+const getRowSectionId = (sectionId: string | undefined, rowLabel: string): string | undefined => {
+  if (!sectionId) {
+    return undefined;
+  }
+
+  return `${sectionId}-${rowLabel.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`;
 };
 
 const ValueWithTooltip = ({ value, help, numeric }: { value: number; help: string; numeric?: string }) => (
@@ -160,10 +169,30 @@ export const TierCategoryCard = ({ bracket, rows, sectionId }: TierCategoryCardP
     <h2 className="mb-3 text-lg font-semibold text-[var(--md-sys-color-on-surface)]">Level {bracket.bracket}</h2>
     <div className="space-y-4">
       {rows.map((row) => (
-        <article key={row.label} className="rounded-lg bg-[var(--md-sys-color-surface-container-low)] p-3">
-          <div className="mb-2 flex items-center gap-2">
-            <RarityBadge rarity={row.rarity} />
-            {row.rarity === "Uncommon" ? <p className="text-sm font-medium">{row.label.replace("Uncommon ", "")}</p> : null}
+        <article
+          key={row.label}
+          id={getRowSectionId(sectionId, row.label)}
+          className="scroll-mt-4 rounded-lg bg-[var(--md-sys-color-surface-container-low)] p-3"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <RarityBadge rarity={row.rarity} />
+              {row.rarity === "Uncommon" ? (
+                <p className="truncate text-sm font-medium">{row.label.replace("Uncommon ", "")}</p>
+              ) : (
+                <p className="truncate text-sm font-medium">{row.label}</p>
+              )}
+            </div>
+            <div className="shrink-0">
+              <MarginIndicator
+                marginCopper={row.minBuyoutValue - row.marketValue}
+                percentageBaseCopper={row.marketValue}
+                help="minimal_buyout_total - market_value_total = margin"
+                numeric={`${Math.round(row.minBuyoutValue)} - ${Math.round(row.marketValue)} = ${Math.round(
+                  row.minBuyoutValue - row.marketValue,
+                )}`}
+              />
+            </div>
           </div>
           <div className="grid gap-3 md:grid-cols-2">
             <div className="rounded-md bg-[var(--md-sys-color-surface-container)] p-2">

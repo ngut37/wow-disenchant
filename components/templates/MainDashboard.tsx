@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Heading } from "@/components/atoms/Heading";
+import { MarginIndicator } from "@/components/atoms/MarginIndicator";
 import { PriceDisplay } from "@/components/atoms/PriceDisplay";
 import { TierCategoryCard } from "@/components/organisms/TierCategoryCard";
 import {
@@ -49,10 +50,43 @@ type DashboardState = {
   error: string | null;
 };
 
+type NavSubsection = {
+  label: string;
+  href: string;
+  percentage: number | null;
+};
+
+type NavLink = {
+  label: string;
+  href: string;
+  subsections?: NavSubsection[];
+};
+
 const emptyPriceMap: PriceMap = new Map();
 
 const getPrice = (priceMap: PriceMap, itemId: number, key: "minBuyout" | "marketValue"): number =>
   priceMap.get(itemId)?.[key] ?? 0;
+
+const formatSignedPercentage = (percentage: number | null): string => {
+  if (percentage === null) {
+    return "N/A";
+  }
+  const sign = percentage > 0 ? "+" : "";
+  return `${sign}${percentage.toFixed(1)}%`;
+};
+
+const getMarginToneClass = (percentage: number | null): string => {
+  if (percentage === null) {
+    return "text-[var(--md-sys-color-on-surface-variant)]";
+  }
+  if (percentage > 0) {
+    return "text-green-400";
+  }
+  if (percentage < 0) {
+    return "text-red-400";
+  }
+  return "text-[var(--md-sys-color-on-surface-variant)]";
+};
 
 const getQuantityRange = (avgQty: number): string => {
   if (avgQty === 1.5) {
@@ -275,15 +309,30 @@ export const MainDashboard = () => {
     [],
   );
 
-  const categoryLinks = useMemo(
-    () =>
-      [
-        ...cards.map((card) => ({
+  const categoryLinks = useMemo<NavLink[]>(
+    () => [
+      ...cards.map((card) => {
+        const sectionId = `category-${card.bracket.bracket.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`;
+        const subsections = card.rows
+          .filter((row) => row.label === "Uncommon Armor" || row.label === "Uncommon Weapon" || row.label === "Rare")
+          .map((row) => {
+            const margin = row.minBuyoutValue - row.marketValue;
+            const percentage = row.marketValue !== 0 ? (margin / row.marketValue) * 100 : null;
+            return {
+              label: row.label.replace("Uncommon ", ""),
+              href: `#${sectionId}-${row.label.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`,
+              percentage,
+            };
+          });
+
+        return {
           label: `Level ${card.bracket.bracket}`,
-          href: `#category-${card.bracket.bracket.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`,
-        })),
-        { label: "Disenchant Materials", href: "#category-disenchant-materials" },
-      ],
+          href: `#${sectionId}`,
+          subsections,
+        };
+      }),
+      { label: "Disenchant Materials", href: "#category-disenchant-materials" },
+    ],
     [cards],
   );
 
@@ -303,17 +352,30 @@ export const MainDashboard = () => {
 
       {!state.loading && !state.error ? (
         <div className="space-y-8 lg:grid lg:grid-cols-[220px_1fr] lg:gap-6 lg:space-y-0">
-          <aside className="rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] p-3 lg:sticky lg:top-4 lg:h-fit">
+          <aside className="rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] p-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:pr-1">
             <p className="mb-2 text-sm font-semibold text-[var(--md-sys-color-on-surface)]">Categories</p>
             <nav className="space-y-1 text-sm">
               {categoryLinks.map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  className="block rounded px-2 py-1 text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)]"
-                >
-                  {link.label}
-                </a>
+                <div key={link.href} className="space-y-1">
+                  <a
+                    href={link.href}
+                    className="block rounded px-2 py-1 text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)]"
+                  >
+                    {link.label}
+                  </a>
+                  {link.subsections?.map((subsection) => (
+                    <a
+                      key={subsection.href}
+                      href={subsection.href}
+                      className="flex items-center justify-between gap-2 rounded px-2 py-1 pl-5 text-xs text-[var(--md-sys-color-on-surface-variant)] hover:bg-[var(--md-sys-color-surface-container)] hover:text-[var(--md-sys-color-on-surface)]"
+                    >
+                      <span>{subsection.label}</span>
+                      <span className={getMarginToneClass(subsection.percentage)}>
+                        {formatSignedPercentage(subsection.percentage)}
+                      </span>
+                    </a>
+                  ))}
+                </div>
               ))}
             </nav>
           </aside>
@@ -345,10 +407,7 @@ export const MainDashboard = () => {
                     </h3>
                     <div className="space-y-2">
                       {group.itemIds.map((itemId) => (
-                        <div
-                          key={`${group.title}-${itemId}`}
-                          className="rounded-md bg-[var(--md-sys-color-surface-container)] p-2"
-                        >
+                        <div key={`${group.title}-${itemId}`} className="rounded-md bg-[var(--md-sys-color-surface-container)] p-2">
                           <div className="mb-1 flex min-w-0 items-center gap-2">
                             <img
                               src={`/items/materials/${itemId}.jpg`}
@@ -371,6 +430,23 @@ export const MainDashboard = () => {
                             <div className="flex items-center justify-between gap-2 text-xs">
                               <span>Market value</span>
                               <PriceDisplay copper={getPrice(state.priceMap, itemId, "marketValue")} />
+                            </div>
+                            <div className="border-t border-[var(--md-sys-color-outline-variant)] pt-1" />
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span>Margin</span>
+                              <MarginIndicator
+                                marginCopper={
+                                  getPrice(state.priceMap, itemId, "minBuyout") - getPrice(state.priceMap, itemId, "marketValue")
+                                }
+                                percentageBaseCopper={getPrice(state.priceMap, itemId, "marketValue")}
+                                help="minimal_buyout_price - market_value_price = margin"
+                                numeric={`${Math.round(getPrice(state.priceMap, itemId, "minBuyout"))} - ${Math.round(
+                                  getPrice(state.priceMap, itemId, "marketValue"),
+                                )} = ${Math.round(
+                                  getPrice(state.priceMap, itemId, "minBuyout") -
+                                    getPrice(state.priceMap, itemId, "marketValue"),
+                                )}`}
+                              />
                             </div>
                           </div>
                         </div>
