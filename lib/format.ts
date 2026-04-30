@@ -23,3 +23,16 @@ export const formatRelativeMinutes = (isoDate: string | null): string => {
   const diffMinutes = Math.max(0, Math.floor(diffMs / 60000));
   return `Last updated: ${diffMinutes} minutes ago`;
 };
+
+export const formatSyncedAt = (isoDate: string | null): string => {
+  if (!isoDate) {
+    return "Synced at: unavailable";
+  }
+
+  const parsed = new Date(isoDate);
+  if (Number.isNaN(parsed.getTime())) {
+    return "Synced at: unavailable";
+  }
+
+  return `Synced at: ${parsed.toLocaleString()}`;
+};

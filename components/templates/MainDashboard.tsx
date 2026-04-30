@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Heading } from "@/components/atoms/Heading";
 import { MarginIndicator } from "@/components/atoms/MarginIndicator";
+import { Modal } from "@/components/atoms/Modal";
 import { PriceDisplay } from "@/components/atoms/PriceDisplay";
+import { TsmSyncControls } from "@/components/molecules/TsmSyncControls";
 import { TierCategoryCard } from "@/components/organisms/TierCategoryCard";
 import {
   calculateEpicValue,
@@ -13,10 +15,16 @@ import {
   PROBABILITIES,
   type PriceMap,
 } from "@/lib/disenchant";
-import { formatRelativeMinutes } from "@/lib/format";
+import { formatRelativeMinutes, formatSyncedAt } from "@/lib/format";
 import { MATERIAL_IDS } from "@/lib/itemIds";
 import { getMaterialName } from "@/lib/materialNames";
 import { fetchPrices } from "@/lib/prices";
+import {
+  clearStoredToken,
+  fetchTsmPrices,
+  loadStoredToken,
+  saveStoredToken,
+} from "@/lib/tsm";
 import { YIELD_TABLE } from "@/lib/yieldTable";
 
 type TierRow = {
@@ -43,11 +51,18 @@ type TierRow = {
   marketValue: number;
 };
 
+type Source = "classic" | "tsm";
+
 type DashboardState = {
   priceMap: PriceMap;
   lastUpdatedAt: string | null;
+  syncedAt: string | null;
+  source: Source;
   loading: boolean;
+  syncing: boolean;
   error: string | null;
+  tsmError: string | null;
+  classicCache: PriceMap | null;
 };
 
 type NavSubsection = {
@@ -165,26 +180,99 @@ export const MainDashboard = () => {
   const [state, setState] = useState<DashboardState>({
     priceMap: emptyPriceMap,
     lastUpdatedAt: null,
+    syncedAt: null,
+    source: "classic",
     loading: true,
+    syncing: false,
     error: null,
+    tsmError: null,
+    classicCache: null,
   });
+
+  const [tsmEnabled, setTsmEnabled] = useState<boolean>(false);
+  const [revertConfirmOpen, setRevertConfirmOpen] = useState<boolean>(false);
+  const [prefillToken, setPrefillToken] = useState<string>("");
+  const [prefillRemember, setPrefillRemember] = useState<boolean>(false);
 
   useEffect(() => {
     const run = async () => {
       try {
         const payload = await fetchPrices();
-        setState({
+        setState((prev) => ({
+          ...prev,
           priceMap: payload.priceMap,
           lastUpdatedAt: payload.lastUpdatedAt,
           loading: false,
           error: null,
-        });
+          classicCache: payload.priceMap,
+        }));
       } catch {
         setState((prev) => ({ ...prev, loading: false, error: "Could not load price data." }));
       }
     };
 
     void run();
+  }, []);
+
+  const handleEnabledChange = useCallback(
+    (next: boolean) => {
+      if (next) {
+        const stored = loadStoredToken();
+        setPrefillToken(stored ?? "");
+        setPrefillRemember(stored !== null && stored.length > 0);
+        setTsmEnabled(true);
+        setState((prev) => ({ ...prev, tsmError: null }));
+        return;
+      }
+
+      if (state.source === "tsm") {
+        setRevertConfirmOpen(true);
+        return;
+      }
+
+      setTsmEnabled(false);
+      setState((prev) => ({ ...prev, tsmError: null }));
+    },
+    [state.source],
+  );
+
+  const handleSync = useCallback(async (token: string, remember: boolean) => {
+    setState((prev) => ({ ...prev, syncing: true, tsmError: null }));
+    try {
+      const priceMap = await fetchTsmPrices(token);
+      if (remember) {
+        saveStoredToken(token);
+      } else {
+        clearStoredToken();
+      }
+      setState((prev) => ({
+        ...prev,
+        priceMap,
+        source: "tsm",
+        syncedAt: new Date().toISOString(),
+        syncing: false,
+        tsmError: null,
+      }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "TSM sync failed.";
+      setState((prev) => ({ ...prev, syncing: false, tsmError: message }));
+    }
+  }, []);
+
+  const handleConfirmRevert = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      priceMap: prev.classicCache ?? emptyPriceMap,
+      source: "classic",
+      syncedAt: null,
+      tsmError: null,
+    }));
+    setTsmEnabled(false);
+    setRevertConfirmOpen(false);
+  }, []);
+
+  const handleCancelRevert = useCallback(() => {
+    setRevertConfirmOpen(false);
   }, []);
 
   const cards = useMemo(
@@ -336,16 +424,39 @@ export const MainDashboard = () => {
     [cards],
   );
 
+  const headerStatus =
+    state.source === "tsm" && state.syncedAt
+      ? formatSyncedAt(state.syncedAt)
+      : formatRelativeMinutes(state.lastUpdatedAt);
+
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-8">
       <header className="mb-6 flex flex-col gap-1">
         <Heading as="h1" className="text-3xl">
           TBC Disenchanting Profitability Tool
         </Heading>
-        <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">
-          {formatRelativeMinutes(state.lastUpdatedAt)}
-        </p>
+        <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">{headerStatus}</p>
       </header>
+
+      <TsmSyncControls
+        enabled={tsmEnabled}
+        onEnabledChange={handleEnabledChange}
+        onSync={handleSync}
+        syncing={state.syncing}
+        error={state.tsmError}
+        initialToken={prefillToken}
+        initialRemember={prefillRemember}
+      />
+
+      <Modal
+        open={revertConfirmOpen}
+        title="Revert to wowcraft data?"
+        description="Switching off TSM API will replace the synced live data with the classic wowcraft snapshot."
+        confirmLabel="Revert"
+        cancelLabel="Cancel"
+        onConfirm={handleConfirmRevert}
+        onCancel={handleCancelRevert}
+      />
 
       {state.loading ? <p>Loading market prices...</p> : null}
       {state.error ? <p className="text-red-400">{state.error}</p> : null}
