@@ -10,13 +10,15 @@ import {
   calculateRareValue,
   calculateUncommonArmorValue,
   calculateUncommonWeaponValue,
+  getUncommonArmorProbabilities,
+  getUncommonWeaponProbabilities,
   PROBABILITIES,
   type PriceMap,
 } from "@/lib/disenchant";
 import { MATERIAL_IDS } from "@/lib/itemIds";
 import { getMaterialName } from "@/lib/materialNames";
 import { usePrices } from "@/lib/pricesContext";
-import { YIELD_TABLE } from "@/lib/yieldTable";
+import { expectedYieldQty, YIELD_TABLE, type Yield } from "@/lib/yieldTable";
 
 type TierRow = {
   label: string;
@@ -78,59 +80,21 @@ const getMarginToneClass = (percentage: number | null): string => {
   return "text-[var(--md-sys-color-on-surface-variant)]";
 };
 
-const getQuantityRange = (avgQty: number): string => {
-  if (avgQty === 1.5) {
-    return "1-2";
-  }
-  if (avgQty === 2.5) {
-    return "2-3";
-  }
-  if (avgQty === 5) {
-    return "4-6";
-  }
-  if (avgQty === 2) {
-    return "1-3";
-  }
-  if (avgQty === 3.5) {
-    return "2-5";
-  }
-  if (avgQty === 1) {
-    return "1";
-  }
-  return `${avgQty}`;
-};
-
-const getQuantityBounds = (avgQty: number): { minQty: number; maxQty: number } => {
-  if (avgQty === 1.5) {
-    return { minQty: 1, maxQty: 2 };
-  }
-  if (avgQty === 2.5) {
-    return { minQty: 2, maxQty: 3 };
-  }
-  if (avgQty === 5) {
-    return { minQty: 4, maxQty: 6 };
-  }
-  if (avgQty === 2) {
-    return { minQty: 1, maxQty: 3 };
-  }
-  if (avgQty === 3.5) {
-    return { minQty: 2, maxQty: 5 };
-  }
-  return { minQty: avgQty, maxQty: avgQty };
-};
+const formatQuantityRange = (min: number, max: number): string =>
+  min === max ? `${min}` : `${min}-${max}`;
 
 const buildWeightedLine = (
   id: string,
   probability: number,
-  avgQty: number,
-  itemId: number,
+  materialYield: Yield,
   priceMap: PriceMap,
 ) => {
+  const { itemId, min: minQty, max: maxQty } = materialYield;
+  const avgQty = expectedYieldQty(materialYield);
   const minPrice = getPrice(priceMap, itemId, "minBuyout");
   const marketPrice = getPrice(priceMap, itemId, "marketValue");
   const materialName = getMaterialName(itemId);
-  const qtyRange = getQuantityRange(avgQty);
-  const { minQty, maxQty } = getQuantityBounds(avgQty);
+  const qtyRange = formatQuantityRange(minQty, maxQty);
 
   return {
     id,
@@ -157,6 +121,10 @@ export const MainDashboard = () => {
   const cards = useMemo(
     () =>
       YIELD_TABLE.map((bracket) => {
+        const hasUncommonShard = bracket.hasUncommonShard !== false;
+        const armorProbs = getUncommonArmorProbabilities(hasUncommonShard);
+        const weaponProbs = getUncommonWeaponProbabilities(hasUncommonShard);
+
         const rows: TierRow[] = [
           {
             label: "Uncommon Armor",
@@ -164,28 +132,39 @@ export const MainDashboard = () => {
             weightedLines: [
               buildWeightedLine(
                 `${bracket.bracket}-uncommon-armor-dust`,
-                PROBABILITIES.uncommonArmor.dust,
-                bracket.uncommonArmor.dust.avgQty,
-                bracket.uncommonArmor.dust.itemId,
+                armorProbs.dust,
+                bracket.uncommonArmor.dust,
                 priceMap,
               ),
               buildWeightedLine(
                 `${bracket.bracket}-uncommon-armor-essence`,
-                PROBABILITIES.uncommonArmor.essence,
-                bracket.uncommonArmor.essence.avgQty,
-                bracket.uncommonArmor.essence.itemId,
+                armorProbs.essence,
+                bracket.uncommonArmor.essence,
                 priceMap,
               ),
-              buildWeightedLine(
-                `${bracket.bracket}-uncommon-armor-shard`,
-                PROBABILITIES.uncommonArmor.shard,
-                bracket.uncommonArmor.shard.avgQty,
-                bracket.uncommonArmor.shard.itemId,
-                priceMap,
-              ),
+              ...(armorProbs.shard > 0
+                ? [
+                    buildWeightedLine(
+                      `${bracket.bracket}-uncommon-armor-shard`,
+                      armorProbs.shard,
+                      bracket.uncommonArmor.shard,
+                      priceMap,
+                    ),
+                  ]
+                : []),
             ],
-            minBuyoutValue: calculateUncommonArmorValue(bracket.uncommonArmor, priceMap, "minBuyout"),
-            marketValue: calculateUncommonArmorValue(bracket.uncommonArmor, priceMap, "marketValue"),
+            minBuyoutValue: calculateUncommonArmorValue(
+              bracket.uncommonArmor,
+              priceMap,
+              "minBuyout",
+              hasUncommonShard,
+            ),
+            marketValue: calculateUncommonArmorValue(
+              bracket.uncommonArmor,
+              priceMap,
+              "marketValue",
+              hasUncommonShard,
+            ),
           },
           {
             label: "Uncommon Weapon",
@@ -193,55 +172,68 @@ export const MainDashboard = () => {
             weightedLines: [
               buildWeightedLine(
                 `${bracket.bracket}-uncommon-weapon-dust`,
-                PROBABILITIES.uncommonWeapon.dust,
-                bracket.uncommonWeapon.dust.avgQty,
-                bracket.uncommonWeapon.dust.itemId,
+                weaponProbs.dust,
+                bracket.uncommonWeapon.dust,
                 priceMap,
               ),
               buildWeightedLine(
                 `${bracket.bracket}-uncommon-weapon-essence`,
-                PROBABILITIES.uncommonWeapon.essence,
-                bracket.uncommonWeapon.essence.avgQty,
-                bracket.uncommonWeapon.essence.itemId,
+                weaponProbs.essence,
+                bracket.uncommonWeapon.essence,
                 priceMap,
               ),
-              buildWeightedLine(
-                `${bracket.bracket}-uncommon-weapon-shard`,
-                PROBABILITIES.uncommonWeapon.shard,
-                bracket.uncommonWeapon.shard.avgQty,
-                bracket.uncommonWeapon.shard.itemId,
-                priceMap,
-              ),
-            ],
-            minBuyoutValue: calculateUncommonWeaponValue(bracket.uncommonWeapon, priceMap, "minBuyout"),
-            marketValue: calculateUncommonWeaponValue(bracket.uncommonWeapon, priceMap, "marketValue"),
-          },
-          {
-            label: "Rare",
-            rarity: "Rare" as const,
-            weightedLines: [
-              buildWeightedLine(
-                `${bracket.bracket}-rare-shard`,
-                PROBABILITIES.rare.shard,
-                bracket.rare.shard.avgQty,
-                bracket.rare.shard.itemId,
-                priceMap,
-              ),
-              ...(bracket.rare.crystal
+              ...(weaponProbs.shard > 0
                 ? [
                     buildWeightedLine(
-                      `${bracket.bracket}-rare-crystal`,
-                      PROBABILITIES.rare.crystal,
-                      bracket.rare.crystal.avgQty,
-                      bracket.rare.crystal.itemId,
+                      `${bracket.bracket}-uncommon-weapon-shard`,
+                      weaponProbs.shard,
+                      bracket.uncommonWeapon.shard,
                       priceMap,
                     ),
                   ]
                 : []),
             ],
-            minBuyoutValue: calculateRareValue(bracket.rare, priceMap, "minBuyout"),
-            marketValue: calculateRareValue(bracket.rare, priceMap, "marketValue"),
+            minBuyoutValue: calculateUncommonWeaponValue(
+              bracket.uncommonWeapon,
+              priceMap,
+              "minBuyout",
+              hasUncommonShard,
+            ),
+            marketValue: calculateUncommonWeaponValue(
+              bracket.uncommonWeapon,
+              priceMap,
+              "marketValue",
+              hasUncommonShard,
+            ),
           },
+          ...(bracket.rare
+            ? [
+                {
+                  label: "Rare",
+                  rarity: "Rare" as const,
+                  weightedLines: [
+                    buildWeightedLine(
+                      `${bracket.bracket}-rare-shard`,
+                      PROBABILITIES.rare.shard,
+                      bracket.rare.shard,
+                      priceMap,
+                    ),
+                    ...(bracket.rare.crystal
+                      ? [
+                          buildWeightedLine(
+                            `${bracket.bracket}-rare-crystal`,
+                            PROBABILITIES.rare.crystal,
+                            bracket.rare.crystal,
+                            priceMap,
+                          ),
+                        ]
+                      : []),
+                  ],
+                  minBuyoutValue: calculateRareValue(bracket.rare, priceMap, "minBuyout"),
+                  marketValue: calculateRareValue(bracket.rare, priceMap, "marketValue"),
+                },
+              ]
+            : []),
         ];
 
         if (bracket.epic) {
@@ -252,8 +244,7 @@ export const MainDashboard = () => {
               buildWeightedLine(
                 `${bracket.bracket}-epic-crystal`,
                 PROBABILITIES.epic.crystal,
-                bracket.epic.crystal.avgQty,
-                bracket.epic.crystal.itemId,
+                bracket.epic.crystal,
                 priceMap,
               ),
             ],

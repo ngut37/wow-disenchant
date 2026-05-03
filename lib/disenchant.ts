@@ -1,5 +1,5 @@
 import type { PriceKey } from "@/lib/itemIds";
-import type { Yield } from "@/lib/yieldTable";
+import { expectedYieldQty, type Yield } from "@/lib/yieldTable";
 
 export type PricePoint = {
   minBuyout: number;
@@ -14,6 +14,36 @@ export const PROBABILITIES = {
   rare: { shard: 0.995, crystal: 0.005 },
   epic: { crystal: 1 },
 } as const;
+
+export type UncommonOutcomeProbs = {
+  dust: number;
+  essence: number;
+  shard: number;
+};
+
+export const getUncommonArmorProbabilities = (hasShard: boolean): UncommonOutcomeProbs => {
+  if (hasShard) {
+    return { ...PROBABILITIES.uncommonArmor };
+  }
+  const base = PROBABILITIES.uncommonArmor.dust + PROBABILITIES.uncommonArmor.essence;
+  return {
+    dust: PROBABILITIES.uncommonArmor.dust / base,
+    essence: PROBABILITIES.uncommonArmor.essence / base,
+    shard: 0,
+  };
+};
+
+export const getUncommonWeaponProbabilities = (hasShard: boolean): UncommonOutcomeProbs => {
+  if (hasShard) {
+    return { ...PROBABILITIES.uncommonWeapon };
+  }
+  const base = PROBABILITIES.uncommonWeapon.dust + PROBABILITIES.uncommonWeapon.essence;
+  return {
+    dust: PROBABILITIES.uncommonWeapon.dust / base,
+    essence: PROBABILITIES.uncommonWeapon.essence / base,
+    shard: 0,
+  };
+};
 
 type UncommonSlot = { dust: Yield; essence: Yield; shard: Yield };
 type RareSlot = { shard: Yield; crystal?: Yield };
@@ -31,43 +61,55 @@ export const calculateUncommonArmorValue = (
   slot: UncommonSlot,
   prices: PriceMap,
   key: PriceKey,
-): number =>
-  PROBABILITIES.uncommonArmor.dust * slot.dust.avgQty * getPrice(prices, slot.dust.itemId, key) +
-  PROBABILITIES.uncommonArmor.essence * slot.essence.avgQty * getPrice(prices, slot.essence.itemId, key) +
-  PROBABILITIES.uncommonArmor.shard * slot.shard.avgQty * getPrice(prices, slot.shard.itemId, key);
+  hasShard = true,
+): number => {
+  const p = getUncommonArmorProbabilities(hasShard);
+  return (
+    p.dust * expectedYieldQty(slot.dust) * getPrice(prices, slot.dust.itemId, key) +
+    p.essence * expectedYieldQty(slot.essence) * getPrice(prices, slot.essence.itemId, key) +
+    p.shard * expectedYieldQty(slot.shard) * getPrice(prices, slot.shard.itemId, key)
+  );
+};
 
 export const calculateUncommonWeaponValue = (
   slot: UncommonSlot,
   prices: PriceMap,
   key: PriceKey,
-): number =>
-  PROBABILITIES.uncommonWeapon.dust * slot.dust.avgQty * getPrice(prices, slot.dust.itemId, key) +
-  PROBABILITIES.uncommonWeapon.essence * slot.essence.avgQty * getPrice(prices, slot.essence.itemId, key) +
-  PROBABILITIES.uncommonWeapon.shard * slot.shard.avgQty * getPrice(prices, slot.shard.itemId, key);
+  hasShard = true,
+): number => {
+  const p = getUncommonWeaponProbabilities(hasShard);
+  return (
+    p.dust * expectedYieldQty(slot.dust) * getPrice(prices, slot.dust.itemId, key) +
+    p.essence * expectedYieldQty(slot.essence) * getPrice(prices, slot.essence.itemId, key) +
+    p.shard * expectedYieldQty(slot.shard) * getPrice(prices, slot.shard.itemId, key)
+  );
+};
 
 export const calculateRareValue = (slot: RareSlot, prices: PriceMap, key: PriceKey): number => {
-  const shardValue = PROBABILITIES.rare.shard * slot.shard.avgQty * getPrice(prices, slot.shard.itemId, key);
+  const shardValue =
+    PROBABILITIES.rare.shard * expectedYieldQty(slot.shard) * getPrice(prices, slot.shard.itemId, key);
   const crystalValue = slot.crystal
-    ? PROBABILITIES.rare.crystal * slot.crystal.avgQty * getPrice(prices, slot.crystal.itemId, key)
+    ? PROBABILITIES.rare.crystal * expectedYieldQty(slot.crystal) * getPrice(prices, slot.crystal.itemId, key)
     : 0;
 
   return shardValue + crystalValue;
 };
 
 export const calculateEpicValue = (slot: EpicSlot, prices: PriceMap, key: PriceKey): number =>
-  PROBABILITIES.epic.crystal * slot.crystal.avgQty * getPrice(prices, slot.crystal.itemId, key);
+  PROBABILITIES.epic.crystal * expectedYieldQty(slot.crystal) * getPrice(prices, slot.crystal.itemId, key);
 
 export const calculateDEValue = (
   slot: UncommonSlot | RareSlot | EpicSlot,
   kind: "uncommonArmor" | "uncommonWeapon" | "rare" | "epic",
   prices: PriceMap,
   key: PriceKey,
+  hasUncommonShard = true,
 ): number => {
   if (kind === "uncommonArmor") {
-    return calculateUncommonArmorValue(slot as UncommonSlot, prices, key);
+    return calculateUncommonArmorValue(slot as UncommonSlot, prices, key, hasUncommonShard);
   }
   if (kind === "uncommonWeapon") {
-    return calculateUncommonWeaponValue(slot as UncommonSlot, prices, key);
+    return calculateUncommonWeaponValue(slot as UncommonSlot, prices, key, hasUncommonShard);
   }
   if (kind === "rare") {
     return calculateRareValue(slot as RareSlot, prices, key);
