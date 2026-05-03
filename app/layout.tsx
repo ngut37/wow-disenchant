@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { PricesProvider } from "@/lib/pricesContext";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "TBC Disenchanting Profitability Tool",
-  description: "Live WoW TBC disenchant expected value dashboard",
+  title: "WoW Auction House Profitability Tool",
+  description: "Live WoW TBC disenchant expected value and herb auction prices",
 };
 
 export default function RootLayout({
@@ -27,7 +28,9 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <PricesProvider>{children}</PricesProvider>
+      </body>
     </html>
   );
 }

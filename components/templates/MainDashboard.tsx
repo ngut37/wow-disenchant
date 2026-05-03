@@ -1,11 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Heading } from "@/components/atoms/Heading";
-import { MarginIndicator } from "@/components/atoms/MarginIndicator";
-import { Modal } from "@/components/atoms/Modal";
-import { PriceDisplay } from "@/components/atoms/PriceDisplay";
-import { TsmSyncControls } from "@/components/molecules/TsmSyncControls";
+import { AppHeader } from "@/components/organisms/AppHeader";
+import { ItemPriceCard } from "@/components/molecules/ItemPriceCard";
 import { TierCategoryCard } from "@/components/organisms/TierCategoryCard";
 import {
   calculateEpicValue,
@@ -15,16 +13,9 @@ import {
   PROBABILITIES,
   type PriceMap,
 } from "@/lib/disenchant";
-import { formatRelativeMinutes, formatSyncedAt } from "@/lib/format";
 import { MATERIAL_IDS } from "@/lib/itemIds";
 import { getMaterialName } from "@/lib/materialNames";
-import { fetchPrices } from "@/lib/prices";
-import {
-  clearStoredToken,
-  fetchTsmPrices,
-  loadStoredToken,
-  saveStoredToken,
-} from "@/lib/tsm";
+import { usePrices } from "@/lib/pricesContext";
 import { YIELD_TABLE } from "@/lib/yieldTable";
 
 type TierRow = {
@@ -51,20 +42,6 @@ type TierRow = {
   marketValue: number;
 };
 
-type Source = "classic" | "tsm";
-
-type DashboardState = {
-  priceMap: PriceMap;
-  lastUpdatedAt: string | null;
-  syncedAt: string | null;
-  source: Source;
-  loading: boolean;
-  syncing: boolean;
-  error: string | null;
-  tsmError: string | null;
-  classicCache: PriceMap | null;
-};
-
 type NavSubsection = {
   label: string;
   href: string;
@@ -76,8 +53,6 @@ type NavLink = {
   href: string;
   subsections?: NavSubsection[];
 };
-
-const emptyPriceMap: PriceMap = new Map();
 
 const getPrice = (priceMap: PriceMap, itemId: number, key: "minBuyout" | "marketValue"): number =>
   priceMap.get(itemId)?.[key] ?? 0;
@@ -177,103 +152,7 @@ const buildWeightedLine = (
 };
 
 export const MainDashboard = () => {
-  const [state, setState] = useState<DashboardState>({
-    priceMap: emptyPriceMap,
-    lastUpdatedAt: null,
-    syncedAt: null,
-    source: "classic",
-    loading: true,
-    syncing: false,
-    error: null,
-    tsmError: null,
-    classicCache: null,
-  });
-
-  const [tsmEnabled, setTsmEnabled] = useState<boolean>(false);
-  const [revertConfirmOpen, setRevertConfirmOpen] = useState<boolean>(false);
-  const [prefillToken, setPrefillToken] = useState<string>("");
-  const [prefillRemember, setPrefillRemember] = useState<boolean>(false);
-
-  useEffect(() => {
-    const run = async () => {
-      try {
-        const payload = await fetchPrices();
-        setState((prev) => ({
-          ...prev,
-          priceMap: payload.priceMap,
-          lastUpdatedAt: payload.lastUpdatedAt,
-          loading: false,
-          error: null,
-          classicCache: payload.priceMap,
-        }));
-      } catch {
-        setState((prev) => ({ ...prev, loading: false, error: "Could not load price data." }));
-      }
-    };
-
-    void run();
-  }, []);
-
-  const handleEnabledChange = useCallback(
-    (next: boolean) => {
-      if (next) {
-        const stored = loadStoredToken();
-        setPrefillToken(stored ?? "");
-        setPrefillRemember(stored !== null && stored.length > 0);
-        setTsmEnabled(true);
-        setState((prev) => ({ ...prev, tsmError: null }));
-        return;
-      }
-
-      if (state.source === "tsm") {
-        setRevertConfirmOpen(true);
-        return;
-      }
-
-      setTsmEnabled(false);
-      setState((prev) => ({ ...prev, tsmError: null }));
-    },
-    [state.source],
-  );
-
-  const handleSync = useCallback(async (token: string, remember: boolean) => {
-    setState((prev) => ({ ...prev, syncing: true, tsmError: null }));
-    try {
-      const priceMap = await fetchTsmPrices(token);
-      if (remember) {
-        saveStoredToken(token);
-      } else {
-        clearStoredToken();
-      }
-      setState((prev) => ({
-        ...prev,
-        priceMap,
-        source: "tsm",
-        syncedAt: new Date().toISOString(),
-        syncing: false,
-        tsmError: null,
-      }));
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "TSM sync failed.";
-      setState((prev) => ({ ...prev, syncing: false, tsmError: message }));
-    }
-  }, []);
-
-  const handleConfirmRevert = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      priceMap: prev.classicCache ?? emptyPriceMap,
-      source: "classic",
-      syncedAt: null,
-      tsmError: null,
-    }));
-    setTsmEnabled(false);
-    setRevertConfirmOpen(false);
-  }, []);
-
-  const handleCancelRevert = useCallback(() => {
-    setRevertConfirmOpen(false);
-  }, []);
+  const { priceMap, loading, error } = usePrices();
 
   const cards = useMemo(
     () =>
@@ -288,25 +167,25 @@ export const MainDashboard = () => {
                 PROBABILITIES.uncommonArmor.dust,
                 bracket.uncommonArmor.dust.avgQty,
                 bracket.uncommonArmor.dust.itemId,
-                state.priceMap,
+                priceMap,
               ),
               buildWeightedLine(
                 `${bracket.bracket}-uncommon-armor-essence`,
                 PROBABILITIES.uncommonArmor.essence,
                 bracket.uncommonArmor.essence.avgQty,
                 bracket.uncommonArmor.essence.itemId,
-                state.priceMap,
+                priceMap,
               ),
               buildWeightedLine(
                 `${bracket.bracket}-uncommon-armor-shard`,
                 PROBABILITIES.uncommonArmor.shard,
                 bracket.uncommonArmor.shard.avgQty,
                 bracket.uncommonArmor.shard.itemId,
-                state.priceMap,
+                priceMap,
               ),
             ],
-            minBuyoutValue: calculateUncommonArmorValue(bracket.uncommonArmor, state.priceMap, "minBuyout"),
-            marketValue: calculateUncommonArmorValue(bracket.uncommonArmor, state.priceMap, "marketValue"),
+            minBuyoutValue: calculateUncommonArmorValue(bracket.uncommonArmor, priceMap, "minBuyout"),
+            marketValue: calculateUncommonArmorValue(bracket.uncommonArmor, priceMap, "marketValue"),
           },
           {
             label: "Uncommon Weapon",
@@ -317,25 +196,25 @@ export const MainDashboard = () => {
                 PROBABILITIES.uncommonWeapon.dust,
                 bracket.uncommonWeapon.dust.avgQty,
                 bracket.uncommonWeapon.dust.itemId,
-                state.priceMap,
+                priceMap,
               ),
               buildWeightedLine(
                 `${bracket.bracket}-uncommon-weapon-essence`,
                 PROBABILITIES.uncommonWeapon.essence,
                 bracket.uncommonWeapon.essence.avgQty,
                 bracket.uncommonWeapon.essence.itemId,
-                state.priceMap,
+                priceMap,
               ),
               buildWeightedLine(
                 `${bracket.bracket}-uncommon-weapon-shard`,
                 PROBABILITIES.uncommonWeapon.shard,
                 bracket.uncommonWeapon.shard.avgQty,
                 bracket.uncommonWeapon.shard.itemId,
-                state.priceMap,
+                priceMap,
               ),
             ],
-            minBuyoutValue: calculateUncommonWeaponValue(bracket.uncommonWeapon, state.priceMap, "minBuyout"),
-            marketValue: calculateUncommonWeaponValue(bracket.uncommonWeapon, state.priceMap, "marketValue"),
+            minBuyoutValue: calculateUncommonWeaponValue(bracket.uncommonWeapon, priceMap, "minBuyout"),
+            marketValue: calculateUncommonWeaponValue(bracket.uncommonWeapon, priceMap, "marketValue"),
           },
           {
             label: "Rare",
@@ -346,7 +225,7 @@ export const MainDashboard = () => {
                 PROBABILITIES.rare.shard,
                 bracket.rare.shard.avgQty,
                 bracket.rare.shard.itemId,
-                state.priceMap,
+                priceMap,
               ),
               ...(bracket.rare.crystal
                 ? [
@@ -355,13 +234,13 @@ export const MainDashboard = () => {
                       PROBABILITIES.rare.crystal,
                       bracket.rare.crystal.avgQty,
                       bracket.rare.crystal.itemId,
-                      state.priceMap,
+                      priceMap,
                     ),
                   ]
                 : []),
             ],
-            minBuyoutValue: calculateRareValue(bracket.rare, state.priceMap, "minBuyout"),
-            marketValue: calculateRareValue(bracket.rare, state.priceMap, "marketValue"),
+            minBuyoutValue: calculateRareValue(bracket.rare, priceMap, "minBuyout"),
+            marketValue: calculateRareValue(bracket.rare, priceMap, "marketValue"),
           },
         ];
 
@@ -375,17 +254,17 @@ export const MainDashboard = () => {
                 PROBABILITIES.epic.crystal,
                 bracket.epic.crystal.avgQty,
                 bracket.epic.crystal.itemId,
-                state.priceMap,
+                priceMap,
               ),
             ],
-            minBuyoutValue: calculateEpicValue(bracket.epic, state.priceMap, "minBuyout"),
-            marketValue: calculateEpicValue(bracket.epic, state.priceMap, "marketValue"),
+            minBuyoutValue: calculateEpicValue(bracket.epic, priceMap, "minBuyout"),
+            marketValue: calculateEpicValue(bracket.epic, priceMap, "marketValue"),
           });
         }
 
         return { bracket, rows };
       }),
-    [state.priceMap],
+    [priceMap],
   );
 
   const itemGroups = useMemo(
@@ -424,44 +303,20 @@ export const MainDashboard = () => {
     [cards],
   );
 
-  const headerStatus =
-    state.source === "tsm" && state.syncedAt
-      ? formatSyncedAt(state.syncedAt)
-      : formatRelativeMinutes(state.lastUpdatedAt);
-
   return (
     <main className="mx-auto w-full max-w-7xl px-4 py-8">
+      <AppHeader />
+
       <header className="mb-6 flex flex-col gap-1">
         <Heading as="h1" className="text-3xl">
           TBC Disenchanting Profitability Tool
         </Heading>
-        <p className="text-sm text-[var(--md-sys-color-on-surface-variant)]">{headerStatus}</p>
       </header>
 
-      <TsmSyncControls
-        enabled={tsmEnabled}
-        onEnabledChange={handleEnabledChange}
-        onSync={handleSync}
-        syncing={state.syncing}
-        error={state.tsmError}
-        initialToken={prefillToken}
-        initialRemember={prefillRemember}
-      />
+      {loading ? <p>Loading market prices...</p> : null}
+      {error ? <p className="text-red-400">{error}</p> : null}
 
-      <Modal
-        open={revertConfirmOpen}
-        title="Revert to wowcraft data?"
-        description="Switching off TSM API will replace the synced live data with the classic wowcraft snapshot."
-        confirmLabel="Revert"
-        cancelLabel="Cancel"
-        onConfirm={handleConfirmRevert}
-        onCancel={handleCancelRevert}
-      />
-
-      {state.loading ? <p>Loading market prices...</p> : null}
-      {state.error ? <p className="text-red-400">{state.error}</p> : null}
-
-      {!state.loading && !state.error ? (
+      {!loading && !error ? (
         <div className="space-y-8 lg:grid lg:grid-cols-[220px_1fr] lg:gap-6 lg:space-y-0">
           <aside className="rounded-xl border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] p-3 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto lg:pr-1">
             <p className="mb-2 text-sm font-semibold text-[var(--md-sys-color-on-surface)]">Categories</p>
@@ -518,49 +373,13 @@ export const MainDashboard = () => {
                     </h3>
                     <div className="space-y-2">
                       {group.itemIds.map((itemId) => (
-                        <div key={`${group.title}-${itemId}`} className="rounded-md bg-[var(--md-sys-color-surface-container)] p-2">
-                          <div className="mb-1 flex min-w-0 items-center gap-2">
-                            <img
-                              src={`/items/materials/${itemId}.jpg`}
-                              alt=""
-                              className="h-4 w-4 shrink-0 rounded-sm"
-                              loading="lazy"
-                              onError={(event) => {
-                                event.currentTarget.style.display = "none";
-                              }}
-                            />
-                            <p className="truncate text-xs font-medium text-[var(--md-sys-color-on-surface)]">
-                              {getMaterialName(itemId)}
-                            </p>
-                          </div>
-                          <div className="space-y-1">
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span>Minimal buyout</span>
-                              <PriceDisplay copper={getPrice(state.priceMap, itemId, "minBuyout")} />
-                            </div>
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span>Market value</span>
-                              <PriceDisplay copper={getPrice(state.priceMap, itemId, "marketValue")} />
-                            </div>
-                            <div className="border-t border-[var(--md-sys-color-outline-variant)] pt-1" />
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span>Margin</span>
-                              <MarginIndicator
-                                marginCopper={
-                                  getPrice(state.priceMap, itemId, "minBuyout") - getPrice(state.priceMap, itemId, "marketValue")
-                                }
-                                percentageBaseCopper={getPrice(state.priceMap, itemId, "marketValue")}
-                                help="minimal_buyout_price - market_value_price = margin"
-                                numeric={`${Math.round(getPrice(state.priceMap, itemId, "minBuyout"))} - ${Math.round(
-                                  getPrice(state.priceMap, itemId, "marketValue"),
-                                )} = ${Math.round(
-                                  getPrice(state.priceMap, itemId, "minBuyout") -
-                                    getPrice(state.priceMap, itemId, "marketValue"),
-                                )}`}
-                              />
-                            </div>
-                          </div>
-                        </div>
+                        <ItemPriceCard
+                          key={`${group.title}-${itemId}`}
+                          itemId={itemId}
+                          name={getMaterialName(itemId)}
+                          imagePath={`/items/materials/${itemId}.jpg`}
+                          showMargin
+                        />
                       ))}
                     </div>
                   </article>

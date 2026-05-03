@@ -7,6 +7,7 @@ export const TSM_TOKEN_STORAGE_KEY = "tsm.accessToken";
 type TsmRow = {
   itemId: number;
   minBuyout?: number;
+  quantity?: number;
   marketValue?: number;
 };
 
@@ -50,7 +51,11 @@ export const fetchTsmPrices = async (accessToken: string): Promise<PriceMap> => 
     }
     const market = typeof row.marketValue === "number" ? row.marketValue : 0;
     const minBuy = typeof row.minBuyout === "number" && row.minBuyout > 0 ? row.minBuyout : market;
-    map.set(row.itemId, { minBuyout: minBuy, marketValue: market });
+    map.set(row.itemId, {
+      minBuyout: minBuy,
+      marketValue: market,
+      quantity: row.quantity,
+    });
   });
 
   return map;

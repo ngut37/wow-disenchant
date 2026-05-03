@@ -9,6 +9,7 @@ type PriceRow = {
   itemId: number;
   minBuyout: number;
   marketValue: number;
+  quantity?: number;
 };
 
 type CommitResponse = Array<{
@@ -27,6 +28,7 @@ export type PricesPayload = {
 const toPricePoint = (row: PriceRow): PricePoint => ({
   minBuyout: row.minBuyout > 0 ? row.minBuyout : row.marketValue,
   marketValue: row.marketValue,
+  quantity: row.quantity,
 });
 
 export const fetchPrices = async (): Promise<PricesPayload> => {

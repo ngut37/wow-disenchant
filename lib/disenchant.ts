@@ -1,7 +1,11 @@
 import type { PriceKey } from "@/lib/itemIds";
 import type { Yield } from "@/lib/yieldTable";
 
-export type PricePoint = { minBuyout: number; marketValue: number };
+export type PricePoint = {
+  minBuyout: number;
+  marketValue: number;
+  quantity?: number;
+};
 export type PriceMap = Map<number, PricePoint>;
 
 export const PROBABILITIES = {
