@@ -41,6 +41,16 @@ const getRowSectionId = (sectionId: string | undefined, rowLabel: string): strin
   return `${sectionId}-${rowLabel.replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}`;
 };
 
+/** Drop chance this outcome (dust / essence / shard / crystal) is rolled for this DE. */
+const formatOutcomeYieldRate = (probability: number): string => {
+  const pct = probability * 100;
+  const rounded = Math.round(pct * 100) / 100;
+  if (Number.isInteger(rounded)) {
+    return `${rounded}%`;
+  }
+  return `${rounded.toFixed(2).replace(/\.?0+$/, "")}%`;
+};
+
 const ValueWithTooltip = ({ value, help, numeric }: { value: number; help: string; numeric?: string }) => (
   <div className="group relative">
     <PriceDisplay copper={value} />
@@ -79,17 +89,25 @@ const MaterialLine = ({
   priceSource: "minBuyout" | "marketValue";
 }) => (
   <div className="rounded-md bg-[var(--md-sys-color-surface-container-low)] p-2">
-    <div className="group relative flex min-w-0 items-center gap-2">
-      <img
-        src={`/items/materials/${itemId}.jpg`}
-        alt=""
-        className="h-4 w-4 shrink-0 rounded-sm"
-        loading="lazy"
-        onError={(event) => {
-          event.currentTarget.style.display = "none";
-        }}
-      />
-      <span className="truncate">{label}</span>
+    <div className="group relative flex min-w-0 items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <img
+          src={`/items/materials/${itemId}.jpg`}
+          alt=""
+          className="h-4 w-4 shrink-0 rounded-sm"
+          loading="lazy"
+          onError={(event) => {
+            event.currentTarget.style.display = "none";
+          }}
+        />
+        <span className="truncate">{label}</span>
+      </div>
+      <span
+        className="shrink-0 text-xs font-semibold tabular-nums text-[var(--md-sys-color-on-surface-variant)]"
+        title="Chance this material type is the disenchant outcome"
+      >
+        {formatOutcomeYieldRate(probability)}
+      </span>
       <div className="pointer-events-none absolute left-0 bottom-full z-20 mb-2 w-max max-w-[260px] rounded-md border border-[var(--md-sys-color-outline-variant)] bg-[var(--md-sys-color-surface)] px-2 py-1 text-[11px] text-[var(--md-sys-color-on-surface)] opacity-0 shadow-sm transition-opacity group-hover:opacity-100">
         <div className="flex items-center justify-between gap-2">
           <span>Minimal buyout (x1):</span>
